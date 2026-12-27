@@ -56,6 +56,14 @@ on:
         description: "Required SHA-256 when data_seed_url is supplied"
         type: string
         default: ""
+      userdata_first_lba:
+        description: "Original HyperOS userdata first LBA (1TB device measured: 3094592)"
+        type: string
+        default: "3094592"
+      userdata_last_lba:
+        description: "Original HyperOS userdata last LBA (1TB device measured: 257745914)"
+        type: string
+        default: "257745914"
 
 permissions:
   contents: read
@@ -154,6 +162,28 @@ jobs:
           ref: f8cd5789f33614fabee0901fbb512b050efbaa58
           path: uefi-sheng
           submodules: false
+
+      - name: set original 1TB userdata geometry
+        env:
+          USERDATA_FIRST_LBA: ${{ inputs.userdata_first_lba }}
+          USERDATA_LAST_LBA: ${{ inputs.userdata_last_lba }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          path = Path('device/board.toml')
+          text = path.read_text()
+          first = int(os.environ['USERDATA_FIRST_LBA'])
+          last = int(os.environ['USERDATA_LAST_LBA'])
+          if first <= 0 or last <= first:
+              raise SystemExit(f'invalid original userdata geometry: {first}..{last}')
+          text, n1 = re.subn(r'("first_lba"\s*=\s*)\d+', lambda m: f"{m.group(1)}{first}", text, count=1)
+          text, n2 = re.subn(r'("last_lba"\s*=\s*)\d+', lambda m: f"{m.group(1)}{last}", text, count=1)
+          if n1 != 1 or n2 != 1:
+              raise SystemExit(f'could not patch board.toml geometry (first={n1}, last={n2})')
+          path.write_text(text)
+          print(f'original userdata geometry: {first}..{last}')
+          PY
 
       - name: patch UniXNU-sheng for unixnu partition
         id: dualpatches
