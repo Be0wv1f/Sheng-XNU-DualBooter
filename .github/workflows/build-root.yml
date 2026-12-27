@@ -64,7 +64,7 @@ jobs:
             --partition-gib 512 --data-gib 455 --report unixnu-patch.json
 
       - name: Install ipsw
-        run: brew install blacktop/tap/ipsw
+        run: brew install blacktop/tap/ipsw zstd
 
       - name: Build root image
         run: |
@@ -81,7 +81,30 @@ jobs:
           zstd -T0 -3 --sparse -f unixnu-root.img -o unixnu-root.img.zst
           ls -l unixnu-root.img.zst
           mkdir -p parts
-          split -b 4G -d -a 2 unixnu-root.img.zst parts/part
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('unixnu-root.img.zst')
+          part_size = 4 * 1024 * 1024 * 1024
+          index = 0
+          with src.open('rb') as source:
+              while True:
+                  first = source.read(1)
+                  if not first:
+                      break
+                  target = Path('parts') / f'part{index:02d}'
+                  with target.open('wb') as output:
+                      output.write(first)
+                      remaining = part_size - 1
+                      while remaining:
+                          chunk = source.read(min(8 * 1024 * 1024, remaining))
+                          if not chunk:
+                              break
+                          output.write(chunk)
+                          remaining -= len(chunk)
+                  print('wrote', target, target.stat().st_size)
+                  index += 1
+          print('parts written:', index)
+          PY
           shasum -a 256 unixnu-root.img unixnu-root.img.zst > parts/SHA256SUMS
           ls -l parts
           python3 - <<'PY'
