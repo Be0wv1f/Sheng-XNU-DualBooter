@@ -1,0 +1,20 @@
+name: artifact-speedtest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create 200 MiB random file
+        run: head -c 209715200 /dev/urandom > test-200mb.bin
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-200mb
+          path: test-200mb.bin
+          retention-days: 1
