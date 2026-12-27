@@ -1,0 +1,139 @@
+name: build-unixnu-root
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  root:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: Check out DualBooter
+        uses: actions/checkout@v4
+
+      - name: Check out pinned UniXNU-sheng
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: 4cc1f37b9bced1ab70f0079b0ad212f45c7523c2
+          path: device
+          submodules: recursive
+
+      - name: Check out pinned UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: fed8ee0afac76b60b02ef549c244bc39ec4dc63c
+          path: UniXNU
+          submodules: recursive
+
+      - name: Set origin 1TB userdata geometry
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path('device/board.toml')
+          text = path.read_text()
+          text, n1 = re.subn(r'("first_lba"\s*=\s*)\d+', r'\g<1>3094592', text, count=1)
+          text, n2 = re.subn(r'("last_lba"\s*=\s*)\d+', r'\g<1>257745914', text, count=1)
+          if n1 != 1 or n2 != 1:
+              raise SystemExit(f'geometry replace failed: {n1}, {n2}')
+          path.write_text(text)
+          print('original userdata geometry: 3094592..257745914')
+          PY
+
+      - name: Patch UniXNU-sheng for unixnu
+        run: |
+          python3 tools/patch_unixnu_sheng.py device \
+            --partition-gib 512 --data-gib 455 --report unixnu-patch.json
+
+      - name: Install ipsw
+        run: brew install blacktop/tap/ipsw
+
+      - name: Build root image
+        run: |
+          python3 --version
+          python3 tools/make_unixnu_root.py \
+            --unixnu UniXNU --device device --os macos-27 \
+            --ipsw 'https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw' \
+            --partition-gib 512 --output unixnu-root.img
+
+      - name: Compress, split and collect manifests
+        run: |
+          set -euo pipefail
+          ls -l unixnu-root.img
+          zstd -T0 -3 --sparse -f unixnu-root.img -o unixnu-root.img.zst
+          ls -l unixnu-root.img.zst
+          mkdir -p parts
+          split -b 4G -d -a 2 unixnu-root.img.zst parts/part
+          shasum -a 256 unixnu-root.img unixnu-root.img.zst > parts/SHA256SUMS
+          ls -l parts
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          candidates = sorted(Path('UniXNU/out').rglob('userdata-root.json'), key=lambda p: p.stat().st_mtime)
+          if candidates:
+              shutil.copyfile(candidates[-1], 'userdata-root.json')
+              print('copied', candidates[-1])
+          else:
+              print('userdata-root.json not found')
+          PY
+
+      - name: Upload root manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-manifest
+          path: |
+            parts/SHA256SUMS
+            unixnu-patch.json
+            userdata-root.json
+          retention-days: 1
+          if-no-files-found: warn
+
+      - name: Upload part 00
+        if: hashFiles('parts/part00') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-00
+          path: parts/part00
+          retention-days: 1
+      - name: Upload part 01
+        if: hashFiles('parts/part01') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-01
+          path: parts/part01
+          retention-days: 1
+      - name: Upload part 02
+        if: hashFiles('parts/part02') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-02
+          path: parts/part02
+          retention-days: 1
+      - name: Upload part 03
+        if: hashFiles('parts/part03') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-03
+          path: parts/part03
+          retention-days: 1
+      - name: Upload part 04
+        if: hashFiles('parts/part04') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-04
+          path: parts/part04
+          retention-days: 1
+      - name: Upload part 05
+        if: hashFiles('parts/part05') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-part-05
+          path: parts/part05
+          retention-days: 1
