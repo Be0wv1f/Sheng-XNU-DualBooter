@@ -234,28 +234,6 @@ jobs:
                   print(line.strip())
           PY
 
-      - name: apply stable macOS boot args (meqinxi / issue #256)
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path('device/board.toml')
-          lines = path.read_text().splitlines()
-          found = 0
-          for i, line in enumerate(lines):
-              if '"kernel_args"' in line and 'aks-data-identity=1' in line:
-                  for token in ('"dpu-ubwc=2", ', '"als=2", ', '"awdl=1", '):
-                      if token in line:
-                          line = line.replace(token, '')
-                      else:
-                          print(f'warning: token not present: {token.strip()}')
-                  lines[i] = line
-                  found += 1
-          if found != 1:
-              raise SystemExit(f'expected exactly one macOS kernel_args line, found {found}')
-          path.write_text('\n'.join(lines) + '\n')
-          print('applied stable args: dropped dpu-ubwc=2 / als=2 / awdl=1')
-          PY
-
       - name: select Xcode
         run: |
           XCODE_DEV=""
