@@ -31,6 +31,14 @@ on:
         description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
         type: string
         default: ""
+      device_ref:
+        description: "UniXNU-sheng device ref (empty: match this branch if it exists on UniXNU-sheng, else main)"
+        type: string
+        default: ""
+      nativemetal_ref:
+        description: "NativeMetal ref (empty: match this branch if it exists on NativeMetal, else main)"
+        type: string
+        default: ""
       init_data:
         description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
         type: boolean
@@ -83,6 +91,8 @@ jobs:
         id: refs
         env:
           INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
+          INPUT_DEVICE_REF: ${{ inputs.device_ref }}
+          INPUT_NATIVEMETAL_REF: ${{ inputs.nativemetal_ref }}
           BRANCH_NAME: ${{ github.ref_name }}
           OS_INPUT: ${{ inputs.os }}
           PAGE_INPUT: ${{ inputs.page_size }}
@@ -100,8 +110,9 @@ jobs:
               echo "main"
             fi
           }
+          DEVICE_REF=$(resolve_ref "UniXNU/UniXNU-sheng" "$INPUT_DEVICE_REF")
           UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
-          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "$INPUT_NATIVEMETAL_REF")
           EFFECTIVE_PAGE="$PAGE_INPUT"
           case "$OS_INPUT" in
             macos)
@@ -128,6 +139,7 @@ jobs:
               ;;
           esac
           {
+            echo "device_ref=$DEVICE_REF"
             echo "unixnu_ref=$UNIXNU_REF"
             echo "nativemetal_ref=$NATIVEMETAL_REF"
             echo "os_dir=$OS_DIR"
@@ -138,11 +150,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-      - name: Check out latest UniXNU-sheng
+      - name: Check out UniXNU-sheng
         uses: actions/checkout@v4
         with:
           repository: UniXNU/UniXNU-sheng
-          ref: main
+          ref: ${{ steps.refs.outputs.device_ref }}
           path: device
           submodules: recursive
       - uses: actions/checkout@v4
@@ -202,6 +214,25 @@ jobs:
             args+=(--data-gib "$INPUT_DATA_GIB")
           fi
           python3 tools/patch_unixnu_sheng.py "${args[@]}"
+
+      - name: fix macOS AKS keybag boot args (Apple Account sign-in, issue #350)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('device/board.toml')
+          text = path.read_text()
+          old = '"aks=1", "aks-sls=3", "aks-data-identity=1", "aks-keybag=1"'
+          new = '"aks=1", "aks-data-identity=1", "aks-keybag=0"'
+          count = text.count(old)
+          if count != 1:
+              raise SystemExit(f'expected exactly one macOS AKS argument sequence, found {count}')
+          text = text.replace(old, new)
+          path.write_text(text)
+          print('patched macOS AKS args: aks-keybag=0, aks-sls omitted (UniXNU-sheng#350)')
+          for line in text.splitlines():
+              if 'aks-data-identity' in line:
+                  print(line.strip())
+          PY
 
       - name: select Xcode
         run: |
